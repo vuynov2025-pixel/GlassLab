@@ -14,7 +14,6 @@ struct ClickerScreen: View {
     @State private var lastTap: Date = .distantPast
     @State private var milestone: String?
     @State private var showReset = false
-    @State private var pulse = false
 
     private struct Ripple: Identifiable {
         let id = UUID()
@@ -90,8 +89,8 @@ struct ClickerScreen: View {
                                 .fill(
                                     RadialGradient(
                                         colors: [
-                                            Color(hue: hue, saturation: 0.55, brightness: 1).opacity(0.9),
-                                            Color(hue: hue + 0.08, saturation: 0.7, brightness: 0.75).opacity(0.75),
+                                            Color(hue: hue, saturation: 0.55, brightness: 1).opacity(0.5),
+                                            Color(hue: hue + 0.08, saturation: 0.7, brightness: 0.75).opacity(0.45),
                                             Color.black.opacity(0.15)
                                         ],
                                         center: .init(x: 0.35, y: 0.3),
@@ -144,10 +143,11 @@ struct ClickerScreen: View {
                                     .foregroundStyle(.white.opacity(0.85))
                             }
                         }
+                        .glassSurface(cornerRadius: 105, tint: Color(hue: hue, saturation: 0.6, brightness: 1).opacity(0.3), interactive: true)
                         .frame(width: 210, height: 210)
-                        .shadow(color: Color(hue: hue, saturation: 0.7, brightness: 0.8).opacity(glow + 0.25), radius: 34)
-                        .shadow(color: .black.opacity(0.4), radius: 18, x: 0, y: 14)
-                        .scaleEffect(pop * (pulse ? 1.015 : 0.995))
+                        .shadow(color: Color(hue: hue, saturation: 0.7, brightness: 0.8).opacity(glow + 0.2), radius: 24)
+                        .shadow(color: .black.opacity(0.35), radius: 14, x: 0, y: 10)
+                        .scaleEffect(pop)
                         .contentShape(Circle())
                         .gesture(
                             DragGesture(minimumDistance: 0)
@@ -243,9 +243,6 @@ struct ClickerScreen: View {
         }
         .onAppear {
             clicks = storedClicks
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) {
-                pulse = true
-            }
         }
         .alert("Сбросить прогресс?", isPresented: $showReset) {
             Button("Отмена", role: .cancel) {}

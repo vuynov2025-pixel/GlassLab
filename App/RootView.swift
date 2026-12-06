@@ -40,7 +40,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            AuroraBackground()
+            GooGradientBackground()
 
             GeometryReader { geo in
                 ZStack {

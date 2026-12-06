@@ -35,7 +35,7 @@ extension Path {
     }
 }
 
-// MARK: - Models
+// MARK: - Word model
 
 struct HandWordModel: Identifiable {
     let id = UUID()
@@ -47,12 +47,10 @@ struct HandWordModel: Identifiable {
     let height: CGFloat
     let totalLength: CGFloat
 
-    init(word: String, language: String, strokes: [HandStroke], width: CGFloat, height: CGFloat) {
+    init(word: String, language: String, strokes: [HandStroke]) {
         self.word = word
         self.language = language
         self.strokes = strokes
-        self.width = width
-        self.height = height
         self.totalLength = strokes.reduce(0) { $0 + $1.length }
 
         var built = Path()
@@ -63,9 +61,16 @@ struct HandWordModel: Identifiable {
                 built.addSegment(segment)
             }
             built.closeSubpath()
-            built.move(to: .zero)
         }
-        self.path = built
+
+        // Font space has Y pointing up: flip it for SwiftUI and normalise to origin.
+        let flipped = built.applying(CGAffineTransform(scaleX: 1, y: -1))
+        let bounds = flipped.boundingRect
+        let normalised = flipped.applying(CGAffineTransform(translationX: -bounds.minX, y: -bounds.minY))
+
+        self.path = normalised
+        self.width = max(bounds.width, 1)
+        self.height = max(bounds.height, 1)
     }
 }
 
@@ -100,15 +105,19 @@ final class ContourLibrary {
         else { return }
 
         for (key, raw) in decoded {
-            let height = CGFloat(abs(raw.asc) + abs(raw.desc))
             built[key] = raw.words.map { word in
                 let strokes = word.subpaths.map { sub -> HandStroke in
                     var segments: [PathSegment] = []
                     var current = CGPoint.zero
                     for cmd in sub.cmds {
-                        let isMove = cmd.count == 3
-                        if isMove {
+                        guard cmd.count >= 3 else { continue }
+                        let code = Int(cmd[0])
+                        if code == 0 {
                             current = CGPoint(x: cmd[1], y: cmd[2])
+                        } else if code == 1 {
+                            let p = CGPoint(x: cmd[1], y: cmd[2])
+                            segments.append(.line(current, p))
+                            current = p
                         } else if cmd.count >= 5 {
                             let c = CGPoint(x: cmd[1], y: cmd[2])
                             let p = CGPoint(x: cmd[3], y: cmd[4])
@@ -116,34 +125,25 @@ final class ContourLibrary {
                             current = p
                         }
                     }
-                    let length = segments.reduce(0) { $0 + segmentLength(of: $1) }
+                    let length = segments.reduce(CGFloat(0)) { result, segment in
+                        switch segment {
+                        case .line(let a, let b):
+                            return result + hypot(b.x - a.x, b.y - a.y)
+                        case .quad(let a, let c, let b):
+                            return result + hypot(c.x - a.x, c.y - a.y) + hypot(b.x - c.x, b.y - c.y)
+                        }
+                    }
                     return HandStroke(segments: segments, length: length)
                 }
-                return HandWordModel(
-                    word: word.word,
-                    language: "",
-                    strokes: strokes,
-                    width: CGFloat(word.width),
-                    height: height
-                )
+                return HandWordModel(word: word.word, language: "", strokes: strokes)
             }
         }
     }
 
-    private func segmentLength(of segment: PathSegment) -> CGFloat {
-        switch segment {
-        case .line(let a, let b):
-            return hypot(b.x - a.x, b.y - a.y)
-        case .quad(let a, let c, let b):
-            return hypot(c.x - a.x, c.y - a.y) + hypot(b.x - c.x, b.y - c.y)
-        }
-    }
-
     func words() -> [HandWordModel] { built["en"] ?? [] }
-    func word(_ text: String) -> HandWordModel? { words().first { $0.word == text } }
 }
 
-// MARK: - Language list
+// MARK: - Library
 
 enum HandWords {
     static let languages: [(String, String)] = [
@@ -162,17 +162,12 @@ enum HandWords {
         ("Sky", "НЕБО")
     ]
 
-    static var all: [HandWordModel] {
-        let base = ContourLibrary.shared.words()
-        return base.enumerated().map { index, model in
-            HandWordModel(
-                word: model.word,
-                language: languages.first(where: { $0.0 == model.word })?.1 ?? "",
-                strokes: model.strokes,
-                width: model.width,
-                height: model.height
-            )
-        }
+    static let all: [HandWordModel] = ContourLibrary.shared.words().enumerated().map { index, model in
+        HandWordModel(
+            word: model.word,
+            language: languages.first(where: { $0.0 == model.word })?.1 ?? "",
+            strokes: model.strokes
+        )
     }
 }
 
@@ -185,11 +180,11 @@ enum HandPalette: String, CaseIterable, Identifiable {
 
     var name: String {
         switch self {
-        case .sunset: return "Р—Р°РєР°С‚"
-        case .ocean: return "РћРєРµР°РЅ"
-        case .neon: return "РќРµРѕРЅ"
-        case .candy: return "РљР°СЂР°РјРµР»СЊ"
-        case .mono: return "РњРѕРЅРѕ"
+        case .sunset: return "Закат"
+        case .ocean: return "Океан"
+        case .neon: return "Неон"
+        case .candy: return "Карамель"
+        case .mono: return "Моно"
         }
     }
 
@@ -244,57 +239,43 @@ struct HandWritingView: View {
             let transform = CGAffineTransform(translationX: ox, y: oy).scaledBy(x: scale, y: scale)
             let glyph = word.path.applying(transform)
             let reveal = max(0.001, min(1, progress))
-            let strokeWidth = max(0.6, 1.2 * scale)
+            let rim = max(0.8, 1.1 * scale)
 
             ZStack {
-                // Glow behind the lettering (liquid reflection)
                 glyph
                     .fill(palette.gradient)
                     .blur(radius: 26)
-                    .opacity(0.65)
+                    .opacity(0.6)
 
-                // Sugar glass body
+                glyph
+                    .fill(palette.gradient)
+
+                // Glass sheen: translucent white sweep across the letters
                 glyph
                     .fill(
                         LinearGradient(
                             colors: [
-                                .white.opacity(0.55),
-                                .white.opacity(0.18),
-                                .black.opacity(0.18),
-                                .white.opacity(0.30)
+                                .white.opacity(0.6),
+                                .white.opacity(0.12),
+                                .clear,
+                                .white.opacity(0.25)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
-
-                // Colour layer slightly darker so glass reads on top
-                glyph
-                    .fill(palette.gradient)
-                    .opacity(0.82)
-                    .blendMode(.multiply)
-
-                // Specular streak across the letters
-                glyph
-                    .fill(
-                        LinearGradient(
-                            colors: [.clear, .white.opacity(0.75), .clear],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
                     .blendMode(.plusLighter)
-                    .opacity(0.55)
+                    .opacity(0.75)
 
-                // Crisp outline: glass edge
+                // Edge light
                 glyph
                     .stroke(
                         LinearGradient(
-                            colors: [.white.opacity(0.85), .white.opacity(0.25)],
+                            colors: [.white.opacity(0.9), .white.opacity(0.3)],
                             startPoint: .top,
                             endPoint: .bottom
                         ),
-                        lineWidth: strokeWidth
+                        lineWidth: rim
                     )
             }
             .mask(alignment: .leading) {
@@ -302,31 +283,28 @@ struct HandWritingView: View {
                     LinearGradient(
                         stops: [
                             .init(color: .white, location: 0),
-                            .init(color: .white, location: 0.88),
-                            .init(color: .white.opacity(0.25), location: 1)
+                            .init(color: .white, location: 0.9),
+                            .init(color: .white.opacity(0.2), location: 1)
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
-                    .frame(width: max(2, maskGeo.size.width * reveal * 1.02))
+                    .frame(width: max(2, maskGeo.size.width * reveal))
                 }
             }
             .overlay {
                 if showPen && progress > 0.01 && progress < 0.995 {
-                    GeometryReader { penGeo in
-                        let x = penGeo.size.width * min(reveal, 1)
-                        ZStack {
-                            Circle()
-                                .fill(.white.opacity(0.35))
-                                .frame(width: 60, height: 60)
-                                .blur(radius: 20)
-                            Circle()
-                                .fill(.white)
-                                .frame(width: 9, height: 9)
-                                .blur(radius: 2.5)
-                        }
-                        .position(x: x, y: penGeo.size.height * 0.58)
+                    ZStack {
+                        Circle()
+                            .fill(.white.opacity(0.3))
+                            .frame(width: 54, height: 54)
+                            .blur(radius: 18)
+                        Circle()
+                            .fill(.white)
+                            .frame(width: 8, height: 8)
+                            .blur(radius: 2)
                     }
+                    .position(x: geo.size.width * reveal, y: geo.size.height * 0.6)
                     .allowsHitTesting(false)
                 }
             }
