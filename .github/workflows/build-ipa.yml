@@ -1,0 +1,87 @@
+name: Build IPA
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build (unsigned)
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          sw_vers
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i Xcode || true
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -n 1)"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: |
+          xcodegen generate
+          ls -la
+
+      - name: Build archive (no codesign)
+        run: |
+          set -euxo pipefail
+          mkdir -p build
+          xcodebuild \
+            -project GlassLab.xcodeproj \
+            -scheme GlassLab \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -archivePath "$PWD/build/GlassLab.xcarchive" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            archive 2>&1 | tee build/xcodebuild.log
+          test -d "$PWD/build/GlassLab.xcarchive" || (echo "ARCHIVE NOT FOUND"; tail -300 build/xcodebuild.log; exit 1)
+
+      - name: Package .ipa
+        run: |
+          set -euxo pipefail
+          APP_PATH="build/GlassLab.xcarchive/Products/Applications/GlassLab.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "App bundle not found at $APP_PATH" >&2
+            find build -name "*.app" -maxdepth 6 -print
+            exit 1
+          fi
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qry GlassLab-unsigned.ipa Payload)
+          ls -la build/
+
+      - name: Upload .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassLab-ipa
+          path: build/GlassLab-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload xcodebuild log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
