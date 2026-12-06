@@ -1,59 +1,92 @@
 import SwiftUI
 
-extension Character {
-    var isCyrillicScript: Bool {
-        guard let scalar = unicodeScalars.first else { return false }
-        return (0x0400...0x04FF).contains(scalar.value)
-    }
-
-    var isFarEastScript: Bool {
-        guard let scalar = unicodeScalars.first else { return false }
-        return scalar.value > 0x2E80
-    }
-}
-
 struct HelloScreen: View {
     @State private var showAnimation = false
+    @State private var palette: HandPalette = .sunset
+    @State private var shuffle = false
+
+    private let words = HandWords.all
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                ScreenHeader(title: "Привет", subtitle: "Письмо от руки, как на экране после обновления")
+            VStack(spacing: 18) {
+                ScreenHeader(title: "Привет", subtitle: "Слово пишется ручкой из жидкого стекла")
 
-                GlassCard(title: "Анимация", subtitle: "Слово пишется по буквам на чёрном фоне", tint: .white.opacity(0.12)) {
-                    VStack(spacing: 14) {
-                        ZStack {
-                            Color.black
-                                .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+                VStack(spacing: 0) {
+                    ZStack {
+                        Color.black
 
-                            Text("Привет")
-                                .font(.custom("Georgia-BoldItalic", size: 52))
-                                .foregroundStyle(.white)
-                                .shadow(color: .white.opacity(0.3), radius: 16)
+                        HandWritingView(
+                            word: words[0],
+                            progress: 1,
+                            palette: palette,
+                            showPen: false
+                        )
+                        .padding(.horizontal, 12)
+
+                        Color.black
+                            .frame(width: 0)
+                    }
+                    .frame(height: 190)
+                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .strokeBorder(.white.opacity(0.08), lineWidth: 1)
+                    }
+
+                    GlassButton(title: "Смотреть анимацию", systemImage: "play.fill", tint: .white) {
+                        showAnimation = true
+                    }
+                    .padding(.top, 14)
+                }
+                .padding(16)
+                .glassSurface(cornerRadius: 30)
+
+                GlassCard(title: "Цвет линии", subtitle: palette.name) {
+                    HStack(spacing: 10) {
+                        ForEach(HandPalette.allCases) { item in
+                            Button {
+                                Haptics.soft()
+                                withAnimation(.snappy) { palette = item }
+                            } label: {
+                                ZStack {
+                                    Capsule()
+                                        .fill(item.gradient)
+                                        .frame(height: 40)
+                                    if palette == item {
+                                        Capsule()
+                                            .strokeBorder(.white, lineWidth: 2)
+                                            .frame(height: 40)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .frame(height: 170)
+                    }
+                    Text(palette.name)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
 
-                        Text("16 языков подряд: слово прорисовывается слева направо, будто его пишут ручкой, затем плавно растворяется и начинается следующее.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .multilineTextAlignment(.center)
+                GlassCard(title: "Как это работает", subtitle: "Техroller: векторный контур → маска → свечение") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        step("1", "Буквы — реальные векторные контуры рукописного шрифта")
+                        step("2", "Заливка закатным градиентом и полупрозрачным стеклом")
+                        step("3", "Линия открывается маской слева направо, как перо")
+                        step("4", "Свечение и «мокрая» капля на конце строки")
                     }
                 }
 
-                GlassButton(title: "Открыть анимацию", systemImage: "play.fill", tint: .white) {
-                    showAnimation = true
-                }
-
-                GlassCard(title: "Языки", subtitle: "Что будет написано") {
+                GlassCard(title: "Слова", subtitle: "13 рукописных слов на языках мира") {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                        ForEach(HelloAnimationView.phrases, id: \.word) { item in
+                        ForEach(words) { item in
                             HStack(spacing: 6) {
                                 Text(item.word)
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white.opacity(0.9))
                                 Spacer()
-                                Text(item.lang)
-                                    .font(.system(size: 10, weight: .medium))
+                                Text(item.language)
+                                    .font(.system(size: 9, weight: .medium))
                                     .foregroundStyle(.white.opacity(0.4))
                             }
                             .padding(.horizontal, 10)
@@ -68,119 +101,84 @@ struct HelloScreen: View {
                 .padding(.bottom, 8)
             }
             .padding(.horizontal, 16)
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
         }
         .fullScreenCover(isPresented: $showAnimation) {
-            HelloAnimationView()
+            HelloAnimationView(initialPalette: palette)
         }
     }
-}
 
-struct WritingWord: View {
-    let word: String
-    let font: Font
-    let progress: Double
-
-    var body: some View {
-        Text(word)
-            .font(font)
-            .foregroundStyle(.white)
-            .lineLimit(1)
-            .minimumScaleFactor(0.3)
-            .shadow(color: .white.opacity(0.22), radius: 20)
-            .mask {
-                GeometryReader { geo in
-                    let edge = CGFloat(min(max(progress, 0), 1))
-                    LinearGradient(
-                        stops: [
-                            .init(color: .white, location: 0),
-                            .init(color: .white, location: max(0, edge - 0.05)),
-                            .init(color: .clear, location: min(1, edge))
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: geo.size.width, height: geo.size.height)
-                }
-            }
-            .overlay {
-                GeometryReader { geo in
-                    Circle()
-                        .fill(.white)
-                        .frame(width: 8, height: 8)
-                        .shadow(color: .white.opacity(0.9), radius: 10)
-                        .position(
-                            x: CGFloat(min(max(progress, 0), 1)) * geo.size.width,
-                            y: geo.size.height * 0.62
-                        )
-                        .opacity(progress > 0.02 && progress < 0.99 ? 1 : 0)
-                }
-            }
+    private func step(_ number: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(number)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 18, height: 18)
+                .background(Circle().fill(.white.opacity(0.85)))
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.72))
+        }
     }
 }
 
 struct HelloAnimationView: View {
-    struct Phrase: Hashable {
-        let word: String
-        let lang: String
-    }
-
-    static let phrases: [Phrase] = [
-        Phrase(word: "Привет", lang: "РУССКИЙ"),
-        Phrase(word: "Hello", lang: "ENGLISH"),
-        Phrase(word: "Hola", lang: "ESPAÑOL"),
-        Phrase(word: "Bonjour", lang: "FRANÇAIS"),
-        Phrase(word: "Ciao", lang: "ITALIANO"),
-        Phrase(word: "Hallo", lang: "DEUTSCH"),
-        Phrase(word: "Olá", lang: "PORTUGUÊS"),
-        Phrase(word: "こんにちは", lang: "日本語"),
-        Phrase(word: "안녕하세요", lang: "한국어"),
-        Phrase(word: "你好", lang: "中文"),
-        Phrase(word: "Merhaba", lang: "TÜRKÇE"),
-        Phrase(word: "Ahoj", lang: "ČEŠTINA"),
-        Phrase(word: "Γειά σου", lang: "ΕΛΛΗΝΙΚΑ"),
-        Phrase(word: "Сәлем", lang: "ҚАЗАҚША"),
-        Phrase(word: "नमस्ते", lang: "हिन्दी"),
-        Phrase(word: "Hej", lang: "SVENSKA")
-    ]
+    let initialPalette: HandPalette
 
     @Environment(\.dismiss) private var dismiss
     @State private var index = 0
     @State private var progress: Double = 0
     @State private var opacity: Double = 1
+    @State private var palette: HandPalette = .sunset
+    @State private var phase: Double = 0
+    @State private var loop = true
 
-    private var current: Phrase { Self.phrases[index % Self.phrases.count] }
+    private let words = HandWords.all
+
+    private var current: HandWordModel {
+        words[index % max(words.count, 1)]
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
 
             RadialGradient(
-                colors: [.white.opacity(0.09), .clear],
+                colors: [palette.colors[min(2, palette.colors.count - 1)].opacity(0.18), .clear],
                 center: .center,
-                startRadius: 4,
-                endRadius: 330
+                startRadius: 10,
+                endRadius: 420
             )
             .ignoresSafeArea()
 
-            VStack(spacing: 24) {
-                Spacer(minLength: 20)
+            VStack(spacing: 20) {
+                Spacer(minLength: 30)
 
-                WritingWord(word: current.word, font: font(for: current.word), progress: progress)
+                if words.isEmpty {
+                    Text("Не удалось загрузить контуры")
+                        .foregroundStyle(.white.opacity(0.6))
+                } else {
+                    HandWritingView(
+                        word: current,
+                        progress: progress,
+                        palette: palette
+                    )
+                    .frame(height: 190)
                     .opacity(opacity)
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, 12)
 
-                Text(current.lang)
-                    .font(.system(size: 11, weight: .semibold))
-                    .kerning(3)
-                    .foregroundStyle(.white.opacity(0.32))
-                    .opacity(opacity)
+                    Text(current.language)
+                        .font(.system(size: 11, weight: .semibold))
+                        .kerning(3)
+                        .foregroundStyle(.white.opacity(0.35))
+                        .opacity(opacity)
+                }
 
                 Spacer()
 
                 HStack(spacing: 7) {
-                    ForEach(Self.phrases.indices, id: \.self) { item in
-                        let active = item == index % Self.phrases.count
+                    ForEach(words.indices, id: \.self) { item in
+                        let active = item == index % words.count
                         Circle()
                             .fill(active ? Color.white : Color.white.opacity(0.18))
                             .frame(width: active ? 7 : 5, height: active ? 7 : 5)
@@ -188,20 +186,68 @@ struct HelloAnimationView: View {
                 }
                 .animation(.snappy, value: index)
 
-                Button {
-                    Haptics.tap()
-                    dismiss()
-                } label: {
-                    Text("Закрыть")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .padding(.horizontal, 26)
-                        .padding(.vertical, 12)
-                        .background {
-                            Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 1)
+                HStack(spacing: 10) {
+                    ForEach(HandPalette.allCases) { item in
+                        Button {
+                            Haptics.soft()
+                            withAnimation(.snappy) { palette = item }
+                        } label: {
+                            Circle()
+                                .fill(item.gradient)
+                                .frame(width: palette == item ? 26 : 18, height: palette == item ? 26 : 18)
+                                .overlay {
+                                    Circle().strokeBorder(.white.opacity(palette == item ? 0.9 : 0.15), lineWidth: 1)
+                                }
                         }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
+
+                HStack(spacing: 18) {
+                    Button {
+                        Haptics.tap()
+                        step(-1)
+                    } label: {
+                        Image(systemName: "backward.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.tap()
+                        loop.toggle()
+                    } label: {
+                        Image(systemName: loop ? "pause.fill" : "play.fill")
+                            .font(.system(size: 20))
+                            .foregroundStyle(.white)
+                            .frame(width: 54, height: 54)
+                            .glassSurface(cornerRadius: 27, tint: .white.opacity(0.12), interactive: true)
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.tap()
+                        step(1)
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        Haptics.tap()
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .frame(width: 40, height: 40)
+                            .glassSurface(cornerRadius: 20, tint: .white.opacity(0.1))
+                    }
+                    .buttonStyle(.plain)
+                }
                 .padding(.bottom, 26)
             }
         }
@@ -209,41 +255,41 @@ struct HelloAnimationView: View {
         .task { await runLoop() }
     }
 
-    private func font(for word: String) -> Font {
-        if word.contains(where: { $0.isFarEastScript }) {
-            return .system(size: 58, weight: .regular, design: .serif)
-        }
-        if word.contains(where: { $0.isCyrillicScript }) {
-            return .custom("Georgia-BoldItalic", size: 76)
-        }
-        return .custom("SnellRoundhand-Black", size: 86)
+    private func step(_ delta: Int) {
+        let count = max(words.count, 1)
+        index = (index + delta + count) % count
+        progress = 1
+        opacity = 1
     }
 
     @MainActor
     private func runLoop() async {
         while !Task.isCancelled {
-            let phrase = Self.phrases[index % Self.phrases.count]
+            let word = current
             progress = 0
             withAnimation(.easeOut(duration: 0.2)) { opacity = 1 }
 
-            let duration = 0.7 + Double(max(phrase.word.count, 3)) * 0.085
+            let duration = 0.9 + Double(max(word.word.count, 3)) * 0.12
             withAnimation(.linear(duration: duration)) { progress = 1 }
-
-            let step = UInt64(duration * 1_000_000_000) / UInt64(max(phrase.word.count, 1))
-            for _ in phrase.word {
+            let steps = max(word.word.count, 1)
+            let step = UInt64(duration * 1_000_000_000) / UInt64(steps)
+            for _ in 0..<steps {
                 if Task.isCancelled { return }
                 Haptics.soft()
                 try? await Task.sleep(nanoseconds: step)
             }
 
-            try? await Task.sleep(nanoseconds: 1_100_000_000)
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             if Task.isCancelled { return }
 
             withAnimation(.easeIn(duration: 0.45)) { opacity = 0 }
-            try? await Task.sleep(nanoseconds: 520_000_000)
+            try? await Task.sleep(nanoseconds: 560_000_000)
             if Task.isCancelled { return }
 
-            index += 1
+            if loop {
+                index += 1
+            }
+            if words.isEmpty { break }
         }
     }
 }

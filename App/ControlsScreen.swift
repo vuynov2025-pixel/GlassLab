@@ -39,6 +39,7 @@ struct ControlsScreen: View {
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.white.opacity(0.6))
                             .frame(maxWidth: .infinity, alignment: .center)
+                            .contentTransition(.numericText())
                     }
                 }
 
@@ -169,7 +170,7 @@ struct ControlsScreen: View {
             .padding(.bottom, 12)
         }
         .fullScreenCover(isPresented: $showHello) {
-            HelloAnimationView()
+            HelloAnimationView(initialPalette: .sunset)
         }
     }
 
