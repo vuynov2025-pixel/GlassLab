@@ -86,7 +86,7 @@ final class Notifier: ObservableObject {
 }
 
 struct NotifyScreen: View {
-    @StateObject private var notifier = Notifier()
+    @ObservedObject var notifier: Notifier
     @State private var delay: Double = 10
     @State private var repeatCount: Int = 1
     @State private var message = "Стекло готово ✨"

@@ -29,6 +29,7 @@ enum LabTab: Int, CaseIterable, Identifiable {
 
 struct RootView: View {
     @State private var tab: LabTab = .controls
+    @StateObject private var notifier = Notifier()
 
     var body: some View {
         ZStack {
@@ -36,10 +37,10 @@ struct RootView: View {
 
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    GlassTabBar(selection: $tab)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 6)
-                        .padding(.top, 4)
+                    GlassTabBar(selection: $tab, badge: notifier.pending.count)
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                        .padding(.bottom, 2)
                 }
         }
         .preferredColorScheme(.dark)
@@ -50,78 +51,126 @@ struct RootView: View {
         switch tab {
         case .controls:
             ControlsScreen()
-                .transition(.opacity)
         case .effects:
             EffectsScreen()
-                .transition(.opacity)
         case .notify:
-            NotifyScreen()
-                .transition(.opacity)
+            NotifyScreen(notifier: notifier)
         case .hello:
             HelloScreen()
-                .transition(.opacity)
         }
     }
 }
 
 struct GlassTabBar: View {
     @Binding var selection: LabTab
-    @Namespace private var pill
+    var badge: Int = 0
+
+    @Namespace private var blob
+    @State private var squash: CGFloat = 1
+
+    private let barHeight: CGFloat = 74
+    private let bubble: CGFloat = 58
 
     var body: some View {
         GeometryReader { geo in
             let count = CGFloat(LabTab.allCases.count)
-            let itemWidth = (geo.size.width - 12) / count
+            let itemWidth = geo.size.width / count
 
-            HStack(spacing: 0) {
-                ForEach(LabTab.allCases) { item in
-                    Button {
-                        guard selection != item else { return }
-                        Haptics.soft()
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                            selection = item
-                        }
-                    } label: {
-                        VStack(spacing: 4) {
-                            Image(systemName: item.icon)
-                                .font(.system(size: 17, weight: .semibold))
-                            Text(item.title)
-                                .font(.system(size: 10, weight: .semibold))
-                        }
-                        .foregroundStyle(selection == item ? Color.white : Color.white.opacity(0.5))
-                        .frame(width: itemWidth, height: 48)
-                        .background {
-                            if selection == item {
-                                RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                    .fill(.white.opacity(0.17))
-                                    .overlay {
-                                        RoundedRectangle(cornerRadius: 17, style: .continuous)
-                                            .strokeBorder(.white.opacity(0.28), lineWidth: 1)
-                                    }
-                                    .matchedGeometryEffect(id: "tab-pill", in: pill)
+            ZStack(alignment: .top) {
+                Capsule(style: .continuous)
+                    .fill(.clear)
+                    .glassSurface(cornerRadius: barHeight / 2)
+                    .frame(height: barHeight)
+
+                HStack(spacing: 0) {
+                    ForEach(LabTab.allCases) { item in
+                        itemView(item, width: itemWidth)
+                    }
+                }
+                .frame(height: barHeight)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            let raw = Int(value.location.x / max(1, itemWidth))
+                            let index = min(max(raw, 0), LabTab.allCases.count - 1)
+                            let target = LabTab.allCases[index]
+                            guard target != selection else { return }
+                            Haptics.soft()
+                            withAnimation(.spring(response: 0.42, dampingFraction: 0.68)) {
+                                selection = target
                             }
                         }
-                    }
-                    .buttonStyle(.plain)
+                )
+            }
+            .frame(height: barHeight)
+        }
+        .frame(height: barHeight)
+    }
+
+    private func itemView(_ item: LabTab, width: CGFloat) -> some View {
+        let active = selection == item
+
+        return VStack(spacing: 1) {
+            ZStack {
+                if active {
+                    Circle()
+                        .fill(.clear)
+                        .frame(width: bubble, height: bubble)
+                        .glassSurface(cornerRadius: bubble / 2, tint: .white.opacity(0.14), interactive: true)
+                        .overlay {
+                            Circle()
+                                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+                        }
+                        .shadow(color: .black.opacity(0.45), radius: 12, y: 6)
+                        .matchedGeometryEffect(id: "tab-blob", in: blob)
+                        .scaleEffect(x: 1, y: squash, anchor: .center)
+                }
+
+                Image(systemName: item.icon)
+                    .font(.system(size: active ? 21 : 19, weight: .semibold))
+                    .foregroundStyle(active ? Color.white : Color.white.opacity(0.55))
+                    .frame(width: 44, height: 44)
+
+                if item == .notify, badge > 0 {
+                    Text("\(badge)")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background {
+                            Capsule().fill(Color(red: 0.93, green: 0.26, blue: 0.26))
+                        }
+                        .overlay {
+                            Capsule().strokeBorder(.white.opacity(0.25), lineWidth: 0.5)
+                        }
+                        .offset(x: 14, y: -14)
                 }
             }
-            .padding(6)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let index = Int((value.location.x - 6) / itemWidth)
-                        let clamped = min(max(index, 0), LabTab.allCases.count - 1)
-                        let target = LabTab.allCases[clamped]
-                        guard target != selection else { return }
-                        Haptics.soft()
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                            selection = target
-                        }
-                    }
-            )
+            .frame(width: bubble, height: bubble)
+            .offset(y: -9)
+
+            Text(item.title)
+                .font(.system(size: 9.5, weight: active ? .bold : .medium))
+                .foregroundStyle(active ? Color.white : Color.white.opacity(0.5))
+                .offset(y: -4)
         }
-        .frame(height: 60)
-        .glassSurface(cornerRadius: 28, tint: .cyan.opacity(0.12))
+        .frame(width: width)
+        .frame(maxHeight: .infinity, alignment: .center)
+        .onTapGesture {
+            guard selection != item else { return }
+            Haptics.soft()
+            withAnimation(.spring(response: 0.42, dampingFraction: 0.68)) {
+                selection = item
+            }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) {
+                squash = 1.14
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) {
+                    squash = 1
+                }
+            }
+        }
     }
 }
