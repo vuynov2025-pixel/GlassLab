@@ -10,7 +10,7 @@ struct GlassLabApp: App {
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            PetRootView()
         }
     }
 }
