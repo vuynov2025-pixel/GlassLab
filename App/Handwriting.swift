@@ -63,6 +63,7 @@ struct HandWordModel: Identifiable {
                 built.addSegment(segment)
             }
             built.closeSubpath()
+            built.move(to: .zero)
         }
         self.path = built
     }
@@ -105,13 +106,9 @@ final class ContourLibrary {
                     var segments: [PathSegment] = []
                     var current = CGPoint.zero
                     for cmd in sub.cmds {
-                        let code = Int(cmd[0])
-                        if code == 0 || code == 1 {
-                            let p = CGPoint(x: cmd[1], y: cmd[2])
-                            if !segments.isEmpty {
-                                segments.append(.line(current, p))
-                            }
-                            current = p
+                        let isMove = cmd.count == 3
+                        if isMove {
+                            current = CGPoint(x: cmd[1], y: cmd[2])
                         } else if cmd.count >= 5 {
                             let c = CGPoint(x: cmd[1], y: cmd[2])
                             let p = CGPoint(x: cmd[3], y: cmd[4])
@@ -241,48 +238,77 @@ struct HandWritingView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let scale = min(geo.size.width / max(word.width, 1), geo.size.height / max(word.height, 1)) * 0.94
+            let scale = min(geo.size.width / max(word.width, 1), geo.size.height / max(word.height, 1)) * 0.86
             let ox = (geo.size.width - word.width * scale) / 2
             let oy = (geo.size.height - word.height * scale) / 2
             let transform = CGAffineTransform(translationX: ox, y: oy).scaledBy(x: scale, y: scale)
             let glyph = word.path.applying(transform)
             let reveal = max(0.001, min(1, progress))
+            let strokeWidth = max(0.6, 1.2 * scale)
 
             ZStack {
+                // Glow behind the lettering (liquid reflection)
                 glyph
                     .fill(palette.gradient)
-                    .blur(radius: 22)
-                    .opacity(0.55)
+                    .blur(radius: 26)
+                    .opacity(0.65)
 
-                glyph
-                    .fill(palette.gradient)
-
+                // Sugar glass body
                 glyph
                     .fill(
                         LinearGradient(
-                            colors: [.white.opacity(0.55), .white.opacity(0.05), .clear],
+                            colors: [
+                                .white.opacity(0.55),
+                                .white.opacity(0.18),
+                                .black.opacity(0.18),
+                                .white.opacity(0.30)
+                            ],
                             startPoint: .topLeading,
-                            endPoint: .bottom
+                            endPoint: .bottomTrailing
+                        )
+                    )
+
+                // Colour layer slightly darker so glass reads on top
+                glyph
+                    .fill(palette.gradient)
+                    .opacity(0.82)
+                    .blendMode(.multiply)
+
+                // Specular streak across the letters
+                glyph
+                    .fill(
+                        LinearGradient(
+                            colors: [.clear, .white.opacity(0.75), .clear],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
                     )
                     .blendMode(.plusLighter)
-                    .opacity(0.85)
+                    .opacity(0.55)
 
+                // Crisp outline: glass edge
                 glyph
-                    .stroke(.white.opacity(0.38), lineWidth: max(0.7, 1.4 * scale))
+                    .stroke(
+                        LinearGradient(
+                            colors: [.white.opacity(0.85), .white.opacity(0.25)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
+                        lineWidth: strokeWidth
+                    )
             }
             .mask(alignment: .leading) {
                 GeometryReader { maskGeo in
                     LinearGradient(
                         stops: [
                             .init(color: .white, location: 0),
-                            .init(color: .white, location: 0.9),
-                            .init(color: .clear, location: 1)
+                            .init(color: .white, location: 0.88),
+                            .init(color: .white.opacity(0.25), location: 1)
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
                     )
-                    .frame(width: max(2, maskGeo.size.width * reveal * 1.08))
+                    .frame(width: max(2, maskGeo.size.width * reveal * 1.02))
                 }
             }
             .overlay {
@@ -291,15 +317,15 @@ struct HandWritingView: View {
                         let x = penGeo.size.width * min(reveal, 1)
                         ZStack {
                             Circle()
-                                .fill(palette.colors[min(palette.colors.count - 1, 3)].opacity(0.55))
-                                .frame(width: 46, height: 46)
-                                .blur(radius: 16)
+                                .fill(.white.opacity(0.35))
+                                .frame(width: 60, height: 60)
+                                .blur(radius: 20)
                             Circle()
                                 .fill(.white)
-                                .frame(width: 10, height: 10)
-                                .blur(radius: 3)
+                                .frame(width: 9, height: 9)
+                                .blur(radius: 2.5)
                         }
-                        .position(x: x, y: penGeo.size.height * 0.55)
+                        .position(x: x, y: penGeo.size.height * 0.58)
                     }
                     .allowsHitTesting(false)
                 }
@@ -307,5 +333,3 @@ struct HandWritingView: View {
         }
     }
 }
-
-

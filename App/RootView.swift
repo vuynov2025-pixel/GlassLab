@@ -6,6 +6,7 @@ enum LabTab: Int, CaseIterable, Identifiable {
     case notify
     case hello
     case glass
+    case clicker
 
     var id: Int { rawValue }
 
@@ -16,6 +17,7 @@ enum LabTab: Int, CaseIterable, Identifiable {
         case .notify: return "Пуш"
         case .hello: return "Привет"
         case .glass: return "Лаборатория"
+        case .clicker: return "Кликер"
         }
     }
 
@@ -26,37 +28,54 @@ enum LabTab: Int, CaseIterable, Identifiable {
         case .notify: return "bell.badge.fill"
         case .hello: return "pencil.tip.crop.circle.fill"
         case .glass: return "circle.hexagongrid.fill"
+        case .clicker: return "hand.tap.fill"
         }
     }
 }
 
 struct RootView: View {
     @State private var tab: LabTab = .controls
+    @State private var previousTab: LabTab = .controls
     @StateObject private var notifier = Notifier()
 
     var body: some View {
         ZStack {
             AuroraBackground()
 
-            content
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    GlassTabBar(selection: $tab, badge: notifier.pending.count)
-                        .padding(.horizontal, 10)
-                        .padding(.top, 18)
-                        .padding(.bottom, 2)
+            GeometryReader { geo in
+                ZStack {
+                    screen(for: previousTab)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .offset(x: tab.rawValue > previousTab.rawValue ? -geo.size.width : geo.size.width)
+                        .opacity(tab == previousTab ? 1 : 0.6)
+
+                    screen(for: tab)
+                        .frame(width: geo.size.width, height: geo.size.height)
                 }
+                .clipped()
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                GlassTabBar(selection: $tab, badge: notifier.pending.count, onSelect: { from, to in
+                    previousTab = from
+                    _ = to
+                })
+                .padding(.horizontal, 10)
+                .padding(.top, 18)
+                .padding(.bottom, 2)
+            }
         }
         .preferredColorScheme(.dark)
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func screen(for tab: LabTab) -> some View {
         switch tab {
         case .controls: ControlsScreen()
         case .effects: EffectsScreen()
         case .notify: NotifyScreen(notifier: notifier)
         case .hello: HelloScreen()
         case .glass: GlassLabScreen()
+        case .clicker: ClickerScreen()
         }
     }
 }
@@ -66,15 +85,14 @@ struct RootView: View {
 struct GlassTabBar: View {
     @Binding var selection: LabTab
     var badge: Int = 0
+    var onSelect: (LabTab, LabTab) -> Void = { _, _ in }
 
-    @Namespace private var bubbleNS
-    @State private var dragIndex: Int? = nil
+    @Namespace private var lensNS
     @State private var lensStretch: CGFloat = 0
-    @State private var pressScale: CGFloat = 1
     @State private var wobble: CGFloat = 0
 
     private let barHeight: CGFloat = 78
-    private let bubbleSize: CGFloat = 66
+    private let bubbleSize: CGFloat = 62
 
     var body: some View {
         GeometryReader { geo in
@@ -84,7 +102,6 @@ struct GlassTabBar: View {
             let centerX = itemWidth * (selectedIndex + 0.5)
 
             ZStack(alignment: .topLeading) {
-                // Base capsule with frosted glass
                 Capsule(style: .continuous)
                     .fill(.clear)
                     .glassSurface(cornerRadius: barHeight / 2)
@@ -93,7 +110,7 @@ struct GlassTabBar: View {
                         Capsule(style: .continuous)
                             .fill(
                                 LinearGradient(
-                                    colors: [.white.opacity(0.05), .clear, .black.opacity(0.12)],
+                                    colors: [.white.opacity(0.06), .clear, .black.opacity(0.14)],
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
@@ -103,49 +120,44 @@ struct GlassTabBar: View {
                         Capsule(style: .continuous)
                             .strokeBorder(
                                 LinearGradient(
-                                    colors: [.white.opacity(0.45), .white.opacity(0.06), .white.opacity(0.18)],
+                                    colors: [.white.opacity(0.4), .white.opacity(0.05), .white.opacity(0.16)],
                                     startPoint: .topLeading,
                                     endPoint: .bottomTrailing
                                 ),
-                                lineWidth: 1
+                                lineWidth: 0.8
                             )
                     }
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(.white.opacity(0.09), lineWidth: 0.7)
-                            .blur(radius: 1.6)
-                            .mask {
-                                LinearGradient(colors: [.white, .clear], startPoint: .top, endPoint: .center)
-                            }
-                    }
 
-                // Icons & captions
+                lens
+                    .frame(width: bubbleSize, height: bubbleSize)
+                    .position(x: centerX, y: 17)
+                    .allowsHitTesting(false)
+                    .zIndex(1)
+
                 HStack(spacing: 0) {
                     ForEach(LabTab.allCases) { item in
                         let active = selection == item
                         VStack(spacing: 2) {
                             ZStack(alignment: .topTrailing) {
                                 Image(systemName: item.icon)
-                                    .font(.system(size: active ? 21 : 19, weight: .semibold))
-                                    .foregroundStyle(active ? Color.white : Color.white.opacity(0.52))
-                                    .frame(width: 44, height: 44)
-                                    .shadow(color: active ? .white.opacity(0.4) : .clear, radius: 8)
+                                    .font(.system(size: active ? 19 : 17, weight: .semibold))
+                                    .foregroundStyle(active ? Color.white : Color.white.opacity(0.5))
+                                    .frame(width: 40, height: 40)
                                 if item == .notify, badge > 0 {
                                     Text("\(badge)")
-                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .font(.system(size: 9, weight: .bold, design: .rounded))
                                         .foregroundStyle(.white)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 2)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1.5)
                                         .background(Capsule().fill(Color(red: 0.93, green: 0.26, blue: 0.26)))
-                                        .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 0.5))
-                                        .offset(x: 8, y: -6)
+                                        .offset(x: 6, y: -4)
                                 }
                             }
                             Text(item.title)
-                                .font(.system(size: 9.5, weight: active ? .bold : .medium))
-                                .foregroundStyle(active ? Color.white : Color.white.opacity(0.45))
+                                .font(.system(size: 8.5, weight: active ? .bold : .medium))
+                                .foregroundStyle(active ? Color.white : Color.white.opacity(0.42))
                                 .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .minimumScaleFactor(0.7)
                         }
                         .frame(width: itemWidth)
                         .frame(maxHeight: .infinity)
@@ -155,21 +167,12 @@ struct GlassTabBar: View {
                                 Haptics.tap()
                                 return
                             }
-                            select(item)
+                            switchTo(item)
                         }
                     }
                 }
                 .frame(height: barHeight)
-
-                // Liquefied lens bubble
-                lens
-                    .frame(width: bubbleSize, height: bubbleSize)
-                    .offset(
-                        x: centerX - bubbleSize / 2 + CGFloat(selection.rawValue) * 0,
-                        y: -12
-                    )
-                    .position(x: centerX, y: 20)
-                    .allowsHitTesting(false)
+                .zIndex(2)
             }
             .frame(height: barHeight)
             .contentShape(Capsule(style: .continuous))
@@ -178,23 +181,17 @@ struct GlassTabBar: View {
                     .onChanged { value in
                         let raw = Int(value.location.x / max(1, itemWidth))
                         let index = min(max(raw, 0), LabTab.allCases.count - 1)
-                        dragIndex = index
                         let target = LabTab.allCases[index]
                         if target != selection {
-                            Haptics.soft()
-                            withAnimation(.spring(response: 0.5, dampingFraction: 0.62, blendDuration: 0.1)) {
-                                selection = target
-                            }
+                            switchTo(target)
                         }
                         let local = value.location.x - (itemWidth * (CGFloat(index) + 0.5))
-                        lensStretch = max(-10, min(10, local * 0.25))
+                        lensStretch = max(-8, min(8, local * 0.2))
                     }
                     .onEnded { _ in
                         lensStretch = 0
-                        dragIndex = nil
-                        Haptics.rigid()
                         withAnimation(.spring(response: 0.4, dampingFraction: 0.45)) { wobble = 1 }
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
                             withAnimation(.spring(response: 0.5, dampingFraction: 0.6)) { wobble = 0 }
                         }
                     }
@@ -207,71 +204,55 @@ struct GlassTabBar: View {
         ZStack {
             Circle()
                 .fill(.clear)
-                .glassSurface(cornerRadius: bubbleSize / 2, tint: .white.opacity(0.16), interactive: true)
+                .glassSurface(cornerRadius: bubbleSize / 2, tint: .white.opacity(0.14), interactive: true)
 
-            // Inner refraction shading
             Circle()
                 .fill(
                     LinearGradient(
-                        colors: [.white.opacity(0.34), .white.opacity(0.04), .black.opacity(0.22)],
+                        colors: [.white.opacity(0.28), .white.opacity(0.02), .black.opacity(0.18)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
 
-            // Specular highlight
             Ellipse()
                 .fill(
                     RadialGradient(
-                        colors: [.white.opacity(0.85), .white.opacity(0.0)],
+                        colors: [.white.opacity(0.8), .white.opacity(0.0)],
                         center: .center,
                         startRadius: 0,
-                        endRadius: 26
+                        endRadius: 22
                     )
                 )
-                .frame(width: 40, height: 26)
-                .offset(x: -12, y: -16)
-                .blur(radius: 1.5)
+                .frame(width: 34, height: 22)
+                .offset(x: -10, y: -14)
+                .blur(radius: 1.2)
 
-            // Rim light arc
             Circle()
-                .trim(from: 0.02, to: 0.47)
+                .trim(from: 0.04, to: 0.46)
                 .stroke(
                     LinearGradient(
-                        colors: [.white.opacity(0.9), .white.opacity(0.15)],
+                        colors: [.white.opacity(0.85), .white.opacity(0.12)],
                         startPoint: .leading,
                         endPoint: .trailing
                     ),
-                    style: StrokeStyle(lineWidth: 1.6, lineCap: .round)
+                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round)
                 )
-                .padding(1.5)
-                .rotationEffect(.degrees(-6))
-
-            Circle()
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.28), .clear, .white.opacity(0.12)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
+                .padding(1)
         }
         .clipShape(Circle())
-        .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 8)
-        .shadow(color: .cyan.opacity(0.28), radius: 22)
-        .scaleEffect(x: 1 + lensStretch / 60 + wobble * 0.04, y: 1 - wobble * 0.05, anchor: .center)
-        .matchedGeometryEffect(id: "lens", in: bubbleNS)
+        .shadow(color: .black.opacity(0.4), radius: 12, x: 0, y: 7)
+        .shadow(color: .cyan.opacity(0.22), radius: 18)
+        .scaleEffect(x: 1 + lensStretch / 70 + wobble * 0.03, y: 1 - wobble * 0.04, anchor: .center)
+        .matchedGeometryEffect(id: "lens", in: lensNS)
     }
 
-    private func select(_ item: LabTab) {
+    private func switchTo(_ item: LabTab) {
+        let from = selection
         Haptics.soft()
-        withAnimation(.spring(response: 0.42, dampingFraction: 0.6, blendDuration: 0.05)) {
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.86, blendDuration: 0.1)) {
             selection = item
         }
-        withAnimation(.spring(response: 0.25, dampingFraction: 0.4)) { pressScale = 1.08 }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) { pressScale = 1 }
-        }
+        onSelect(from, item)
     }
 }

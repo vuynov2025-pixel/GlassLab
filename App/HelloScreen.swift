@@ -16,16 +16,19 @@ struct HelloScreen: View {
                     ZStack {
                         Color.black
 
-                        HandWritingView(
-                            word: words[0],
-                            progress: 1,
-                            palette: palette,
-                            showPen: false
-                        )
-                        .padding(.horizontal, 12)
-
-                        Color.black
-                            .frame(width: 0)
+                        if let first = words.first {
+                            HandWritingView(
+                                word: first,
+                                progress: 1,
+                                palette: palette,
+                                showPen: false
+                            )
+                            .padding(.horizontal, 12)
+                        } else {
+                            Text("Загрузка контуров…")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
                     }
                     .frame(height: 190)
                     .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
